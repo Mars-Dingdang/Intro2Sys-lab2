@@ -72,6 +72,52 @@ static void attention_row_online(const SDPAParams *p,
      * }
      */
 
+    for(int kb = 0; kb < N; kb += BK) {
+        int cur = (BK < N - kb) ? BK : (N - kb); // rows in this block
+        float block_max = -INFINITY;
+        for(int t = 0; t < cur; ++ t) {
+            float score = 0.0f;
+            const float *k_row = k_base + (size_t)(kb + t) * D;
+            for(int d = 0; d < D; ++ d) {
+                score += q_row[d] * k_row[d];
+            }
+            // float *q_now = q_row; // pointer to current element in q_row
+            // float *k_now = k_row;
+            // int d = 0;
+            // for(; d < D; d += 8) { // loop unrolling by 8 for better performance
+            //     score += *(q_now ++) * *(k_now ++);
+            //     score += *(q_now ++) * *(k_now ++);
+            //     score += *(q_now ++) * *(k_now ++);
+            //     score += *(q_now ++) * *(k_now ++);
+            //     score += *(q_now ++) * *(k_now ++);
+            //     score += *(q_now ++) * *(k_now ++);
+            //     score += *(q_now ++) * *(k_now ++);
+            //     score += *(q_now ++) * *(k_now ++);
+            // }
+            // for(; d < D; ++ d) {
+            //     score += *(q_now ++) * *(k_now ++);
+            // }
+            scores[t] = score * scale;
+            block_max = fmaxf(block_max, scores[t]);
+        }
+
+        float m_new = fmaxf(m_prev, block_max);
+        float alpha = isfinite(m_prev) ? expf(m_prev - m_new) : 0.0f;
+        for(int dv = 0; dv < DV; ++ dv) acc[dv] *= alpha;
+        float l_new = l_prev * alpha;
+        for(int t = 0; t < cur; ++ t) {
+            float w = expf(scores[t] - m_new);
+            l_new += w;
+            const float *v_row = v_base + (size_t)(kb + t) * DV;
+            for(int dv = 0; dv < DV; ++ dv) {
+                acc[dv] += w * v_row[dv];
+            }
+        }
+
+        m_prev = m_new;
+        l_prev = l_new;
+    }
+
     /*
      * TODO: Final normalization.
      *
@@ -80,6 +126,13 @@ static void attention_row_online(const SDPAParams *p,
      *   else
      *       memset(o_row, 0, DV * sizeof(float))
      */
+
+     if(l_prev > 0) {
+        for(int dv = 0; dv < DV; ++ dv) o_row[dv] = acc[dv] / l_prev;
+     }
+     else {
+        memset(o_row, 0, (size_t)DV * sizeof(float));
+     }
 }
 
 int sdpa_online(const SDPAParams *params)

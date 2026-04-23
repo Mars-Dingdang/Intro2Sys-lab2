@@ -6,7 +6,7 @@
 CC       = gcc
 CFLAGS   = -Wall -Wextra -std=c11 -O2 -march=armv8-a -Isrc
 LDFLAGS  = -pthread -lm
-PYTHON   = python3
+PYTHON   = python
 PIP      = pip3
 PYPI_MIRROR = https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple
 

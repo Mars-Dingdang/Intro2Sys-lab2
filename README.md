@@ -1,5 +1,7 @@
 # Lab 2: Scaled Dot-Product Attention on Raspberry Pi 4B
 
+# NOTE: All code in this lab is handwritten and run on MacBook.
+
 In this lab you will implement and progressively optimize **Scaled Dot-Product Attention (SDPA)** -- the core computational kernel of the Transformer architecture that powers modern large language models.
 
 You will work through four tasks, each building on the previous:

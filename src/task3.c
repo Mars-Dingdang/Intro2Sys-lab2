@@ -36,6 +36,64 @@ static void attention_row_neon(const SDPAParams *p,
     float m_prev = -INFINITY;
     float l_prev = 0.0f;
 
+    for(int kb = 0; kb < N; kb += BK) {
+        int cur = (kb + BK < N) ? BK : (N - kb);
+
+        /* --- Phase A: Compute scores for this block --- */
+        float block_max = -INFINITY;
+        int t = 0;
+        for(; t + 3 < cur; t += 4) {
+            float s[4];
+            dot4_f32_neon(q_row,
+                          k_base + (size_t)(kb+t+0)*D,
+                          k_base + (size_t)(kb+t+1)*D,
+                          k_base + (size_t)(kb+t+2)*D,
+                          k_base + (size_t)(kb+t+3)*D,
+                          D, &s[0], &s[1], &s[2], &s[3]);
+            for(int i = 0; i < 4; ++ i) {
+                s[i] *= scale;
+                if(s[i] > block_max) block_max = s[i];
+                scores[t+i] = s[i];
+            }
+        }
+        for(; t < cur; ++ t) {
+            scores[t] = dot_f32_neon(q_row, k_base + (size_t)(kb+t)*D, D) * scale;
+            if(scores[t] > block_max) block_max = scores[t];
+        }
+
+        /* --- Phase B: Update online softmax --- */
+        float m_new = fmaxf(m_prev, block_max);
+        float alpha = isfinite(m_prev) ? expf(m_prev - m_new) : 0.0f;
+        if (alpha != 1.0f) vec_scale_f32_neon(acc, alpha, DV);
+        float l_new = l_prev * alpha;
+
+        int u = 0;
+        for(; u + 3 < cur; u += 4) {
+            float w[4];
+            for(int i = 0; i < 4; ++ i) w[i] = expf(scores[u+i] - m_new);
+            l_new += w[0] + w[1] + w[2] + w[3];
+            vec_fma4_f32_neon(acc,
+                v_base+(size_t)(kb+u+0) * DV, w[0],
+                v_base+(size_t)(kb+u+1) * DV, w[1],
+                v_base+(size_t)(kb+u+2) * DV, w[2],
+                v_base+(size_t)(kb+u+3) * DV, w[3], DV);
+        }
+        for(; u < cur; ++ u) {
+            float w = expf(scores[u] - m_new);
+            l_new += w;
+            vec_fma_f32_neon(acc, v_base+(size_t)(kb+u)*DV, w, DV);
+        }
+        m_prev = m_new;
+        l_prev = l_new;
+    }
+
+    if(l_prev > 0) {
+        vec_copy_scaled_f32_neon(o_row, acc, 1.0f / l_prev, DV);
+    }
+    else {
+        memset(o_row, 0, (size_t)DV * sizeof(float));
+    }
+
     /*
      * TODO: Implement the online softmax loop (same structure as Task 2),
      * but use NEON helpers from simd.c:

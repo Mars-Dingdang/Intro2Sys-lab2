@@ -13,6 +13,7 @@
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
+// #include <algorithm>
 
 int sdpa_naive(const SDPAParams *params)
 {
@@ -46,6 +47,15 @@ int sdpa_naive(const SDPAParams *params)
                  * where K[j] starts at k_base + j * D.
                  */
 
+                for(int j = 0; j < N; ++ j) {
+                    float score = 0.0f;
+                    const float *k_row = k_base + (size_t)j * D;
+                    for(int d = 0; d < D; ++ d) {
+                        score += q_row[d] * k_row[d];
+                    }
+                    scores[j] = score * scale;
+                }
+
                 /*
                  * TODO: Step 2 -- Softmax over scores[0..N-1].
                  *
@@ -57,6 +67,16 @@ int sdpa_naive(const SDPAParams *params)
                  * Note: subtracting max_score before exp() prevents overflow.
                  */
 
+                float max_score = scores[0];
+                for (int j = 1; j < N; ++ j) max_score = fmaxf(max_score, scores[j]);
+                
+                float sum_w = 0.0f;
+                for(int j = 0; j < N; ++ j) {
+                    weights[j] = expf(scores[j] - max_score);
+                    sum_w += weights[j];
+                }
+                for(int j = 0; j < N; ++ j) weights[j] /= sum_w;
+
                 /*
                  * TODO: Step 3 -- Compute output row as weighted sum of V.
                  *
@@ -66,6 +86,15 @@ int sdpa_naive(const SDPAParams *params)
                  * where V[j] starts at v_base + j * DV.
                  * Remember to zero out o_row before accumulating.
                  */
+
+                memset(o_row, 0, sizeof (float) * DV); 
+                for(int j = 0; j < N; ++ j) {
+                    const float *v_row = v_base + (size_t)j * DV;
+                    float w = weights[j];
+                    for(int dv = 0; dv < DV; ++ dv) {
+                        o_row[dv] += w * v_row[dv];
+                    }
+                }
             }
         }
     }

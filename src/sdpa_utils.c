@@ -204,7 +204,13 @@ uint64_t timer_ns(void)
 
 int sdpa_num_cpus(void)
 {
+#ifdef _SC_NPROCESSORS_ONLN
     long n = sysconf(_SC_NPROCESSORS_ONLN);
+#elif defined(_SC_NPROCESSORS_CONF)
+    long n = sysconf(_SC_NPROCESSORS_CONF);
+#else
+    long n = 10; /* Fallback to 10 if we can't query the system, since MacBook Air M4 has 10 CPU cores */
+#endif
     return (n > 0) ? (int)n : 1;
 }
 
